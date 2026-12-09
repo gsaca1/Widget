@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>디데이 위젯 (하트+별)</title>
+<meta name="claude:search" content="A compact D-day counter with two rows, each showing a short date, a small icon (a heart on the first row, a star on the second) and a day count such as D+100, in soft pastel pink and blue. The icons line up in one column and the whole group is centered, with almost no margins and a transparent background. The dates are fixed in the page. Also known as a day counter, anniversary counter or 디데이 위젯.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@700&display=swap">
+<style>
+:root{--c0:#f5c3cc;--c1:#c3e4f5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{background:transparent!important}
+body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:transparent;font-family:'Inter','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,-apple-system,'Segoe UI',sans-serif;font-weight:700;font-variant-numeric:tabular-nums;overflow:hidden}
+#list{flex:none;width:max-content;display:grid;grid-template-columns:auto auto auto;align-items:center;column-gap:.3em;row-gap:.12em;line-height:1.1;white-space:nowrap}
+.row{display:contents}
+.dt{justify-self:end}
+.dn{justify-self:start}
+.row svg{height:.8em;width:.89em}
+.c0{color:var(--c0)}
+.c1{color:var(--c1)}
+</style>
+</head>
+<body>
+<div id="list"></div>
+<script>
+const SIZE=50;
+const HEART='<svg viewBox="2 3.6 20 18" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 20.5S3.2 15.2 3.2 9.4C3.2 6.6 5.3 4.8 7.6 4.8c1.8 0 3.3 1 4.4 2.7 1.1-1.7 2.6-2.7 4.4-2.7 2.3 0 4.4 1.8 4.4 4.6 0 5.8-8.8 11.1-8.8 11.1z"/></svg>';
+const STAR='<svg viewBox="1.5 2 21 20.1" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3L14.82 9.12L21.51 9.91L16.57 14.48L17.88 21.09L12 17.8L6.12 21.09L7.43 14.48L2.49 9.91L9.18 9.12Z"/></svg>';
+const ITEMS=[{date:'2025-06-15',cls:'c0',icon:HEART},{date:'2026-08-31',cls:'c1',icon:STAR}];
+const list=document.getElementById('list');
+
+function calc(iso){
+  const [y,m,d]=iso.split('-').map(Number), n=new Date();
+  const diff=Math.round((new Date(n.getFullYear(),n.getMonth(),n.getDate())-new Date(y,m-1,d))/864e5);
+  return diff<0?'D-'+(-diff):'D+'+(diff+1);
+}
+function fit(){
+  const W=document.documentElement.clientWidth, H=document.documentElement.clientHeight;
+  let lo=6,hi=400;
+  for(let i=0;i<12;i++){
+    const mid=(lo+hi)/2;
+    list.style.fontSize=mid+'px';
+    if(list.scrollWidth<=W&&list.scrollHeight<=H)lo=mid;else hi=mid;
+  }
+  list.style.fontSize=(lo*SIZE/100)+'px';
+}
+function render(){
+  list.innerHTML=ITEMS.map(i=>'<div class="row '+i.cls+'"><span class="dt">'+i.date.slice(2).replace(/-/g,'.')+'</span>'+i.icon+'<span class="dn">'+calc(i.date)+'</span></div>').join('');
+  fit();
+}
+
+addEventListener('resize',fit);
+if(document.fonts){document.fonts.ready.then(fit);document.fonts.addEventListener('loadingdone',fit)}
+render();
+setInterval(render,6e4);
+</script>
+</body>
+</html>
