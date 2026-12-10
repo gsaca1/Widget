@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>디데이 위젯 (밤하늘 효과)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<!--
+  디자인 기준 크기: 600 x 300 (가로:세로 2:1). 실제 영역이 달라도 글자와 효과 크기가 자동으로 맞춰져요.
+  (참고: 노션에서 실제로 보인 영역은 스크린샷 기준 672 x 300, 2.24 : 1)
+  - 평소에는 글자만 보여요.
+  - 분홍 줄을 누르면 하트가 터지고, 글자 뒤에 심플한 분홍 원이 나타나 별빛이 왼쪽으로 돌며 흩뿌려져요.
+  - 하늘색 줄을 누르면 별이 터지고, 글자 뒤에 심플한 하늘색 원이 나타나 별빛이 오른쪽으로 돌며 흩뿌려져요.
+  - SIZE는 글자 채움 비율(%), THEME은 배경이 안 맞을 때, SHOW_SIZE는 실제 크기 확인용이에요.
+  - PEAK(원 진하기), CIRCLE(원 크기), SPIN(도는 속도), HOLD(머무는 시간 ms)로 느낌을 조절해요.
+  - 원의 중심은 디데이 글자 묶음의 정중앙에 맞춰져요.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@700&display=swap">
+<style>
+:root{color-scheme:light dark;--c0:#f5c3cc;--c1:#c3e4f5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{background:transparent!important}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;font-family:'Inter','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',system-ui,-apple-system,'Segoe UI',sans-serif;font-weight:700;font-variant-numeric:tabular-nums;overflow:hidden}
+#list{position:relative;z-index:1;flex:none;width:max-content;display:grid;grid-template-columns:auto auto auto;align-items:center;column-gap:.3em;row-gap:.12em;line-height:1.1;white-space:nowrap;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;cursor:pointer}
+.row{display:contents}
+.dt{justify-self:end}
+.dn{justify-self:start}
+.row svg{height:.8em;width:.89em}
+.c0{color:var(--c0)}
+.c1{color:var(--c1)}
+.row>*{transition:text-shadow .6s ease,filter .6s ease}
+.row>.dt.lit,.row>.dn.lit{text-shadow:0 0 .45em currentColor}
+.row>svg.lit{filter:drop-shadow(0 0 .3em currentColor)}
+#sky,#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#sky{z-index:0}
+#fx{z-index:2}
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div id="list"></div>
+<canvas id="fx"></canvas>
+<script>
+const SIZE=75;
+const THEME='auto'; // 배경이 안 맞으면 'dark' 또는 'light'로 바꾸세요
+if(THEME!=='auto')document.documentElement.style.colorScheme=THEME;
+const SHOW_SIZE=false; // true로 바꾸면 위젯 안에 실제 가로 x 세로(px)가 표시돼요
+if(SHOW_SIZE){const t=document.createElement('div');t.style.cssText='position:fixed;left:6px;top:4px;font:12px/1 monospace;color:#888;z-index:3';document.body.appendChild(t);const u=()=>{t.textContent=innerWidth+' x '+innerHeight};u();addEventListener('resize',u)}
+
+const DARK=THEME==='dark'||(THEME==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
+const PEAK=DARK?.62:.5;  // 원 진하기 (0~1)
+const SPIN=1.8;          // 도는 속도 (초당 라디안, 1.8 = 약 3.5초에 한 바퀴)
+const CIRCLE=.5;         // 원 크기 (1 = 이전 크기, .5 = 절반)
+const BURST=1;           // 누를 때 하트·별의 양 (0=끄기, 1=기본, 2=두 배)
+const RIPPLE=true;       // 누른 자리에 번지는 얇은 물결 (false=끄기)
+const GLOW=true;         // 누른 줄의 글자가 은은하게 빛남 (false=끄기)
+const HOLD=3200;         // 누른 뒤 머무는 시간 (ms)
+const HC=DARK?['#f5c3cc','#f0a9bb','#ffffff','#d3f0b4']:['#f0a7b8','#e98fa6','#f7b6c6','#a9d98c'];
+const SC=DARK?['#c3e4f5','#ffffff','#fff1b8','#a9d6f0']:['#8cc4e6','#a9d6f0','#f0c35a','#7fb5dc'];
+const RING={pink:DARK?'#f5c3cc':'#f0a7b8',blue:DARK?'#c3e4f5':'#8cc4e6'};
+const HEART='<svg viewBox="2 3.6 20 18" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 20.5S3.2 15.2 3.2 9.4C3.2 6.6 5.3 4.8 7.6 4.8c1.8 0 3.3 1 4.4 2.7 1.1-1.7 2.6-2.7 4.4-2.7 2.3 0 4.4 1.8 4.4 4.6 0 5.8-8.8 11.1-8.8 11.1z"/></svg>';
+const STAR='<svg viewBox="1.5 2 21 20.1" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3L14.82 9.12L21.51 9.91L16.57 14.48L17.88 21.09L12 17.8L6.12 21.09L7.43 14.48L2.49 9.91L9.18 9.12Z"/></svg>';
+const HP=new Path2D('M12 20.5S3.2 15.2 3.2 9.4C3.2 6.6 5.3 4.8 7.6 4.8c1.8 0 3.3 1 4.4 2.7 1.1-1.7 2.6-2.7 4.4-2.7 2.3 0 4.4 1.8 4.4 4.6 0 5.8-8.8 11.1-8.8 11.1z');
+const STP=new Path2D('M12 3L14.82 9.12L21.51 9.91L16.57 14.48L17.88 21.09L12 17.8L6.12 21.09L7.43 14.48L2.49 9.91L9.18 9.12Z');
+const GP=new Path2D('M0 -10Q1.6 -1.6 10 0Q1.6 1.6 0 10Q-1.6 1.6 -10 0Q-1.6 -1.6 0 -10Z');
+const ITEMS=[
+  {date:'2025-06-15',cls:'c0',icon:HEART,fx:'heart'},
+  {date:'2026-08-31',cls:'c1',icon:STAR,fx:'star'}
+];
+const list=document.getElementById('list'),cv=document.getElementById('fx'),cx=cv.getContext('2d'),sk=document.getElementById('sky'),sx=sk.getContext('2d');
+
+function calc(iso){
+  const [y,m,d]=iso.split('-').map(Number), n=new Date();
+  const diff=Math.round((new Date(n.getFullYear(),n.getMonth(),n.getDate())-new Date(y,m-1,d))/864e5);
+  return diff<0?'D-'+(-diff):'D+'+(diff+1);
+}
+function fit(){
+  const W=document.documentElement.clientWidth, H=document.documentElement.clientHeight;
+  let lo=6,hi=400;
+  for(let i=0;i<12;i++){
+    const mid=(lo+hi)/2;
+    list.style.fontSize=mid+'px';
+    if(list.scrollWidth<=W&&list.scrollHeight<=H)lo=mid;else hi=mid;
+  }
+  list.style.fontSize=(lo*SIZE/100)+'px';
+}
+function render(){
+  list.innerHTML=ITEMS.map(i=>'<div class="row '+i.cls+'" data-fx="'+i.fx+'"><span class="dt">'+i.date.slice(2).replace(/-/g,'.')+'</span>'+i.icon+'<span class="dn">'+calc(i.date)+'</span></div>').join('');
+  fit();
+}
+
+/* ---- 누르면 나타나는 효과 (평소에는 아무것도 그리지 않아요) ---- */
+const rnd=(a,b)=>a+Math.random()*(b-a), pick=a=>a[Math.floor(Math.random()*a.length)];
+const eob=t=>{t-=1;return 1+2.70158*t*t*t+1.70158*t*t};
+const sm=t=>t*t*(3-2*t);
+const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return 'rgba('+(n>>16)+','+((n>>8)&255)+','+(n&255)+','+a.toFixed(3)+')'};
+const mk=p=>Object.assign({vx:0,vy:0,g:0,drag:0,rot:0,vr:0,age:0,ph:0},p);
+let P=[],PL=[],raf=0,last=0,K=1,DPR=1;
+
+function resize(){
+  const d=window.devicePixelRatio||1;DPR=d;
+  [cv,sk].forEach(c=>{c.width=Math.round(innerWidth*d);c.height=Math.round(innerHeight*d)});
+  cx.setTransform(d,0,0,d,0,0);sx.setTransform(d,0,0,d,0,0);
+  K=Math.max(.5,Math.min(2,Math.min(innerWidth/600,innerHeight/300)));
+}
+function go(){if(!raf){last=performance.now();raf=requestAnimationFrame(tick)}}
+function add(p){
+  P.push(mk(p));
+  if(P.length>260)P.splice(0,P.length-260);
+  go();
+}
+function ripple(x,y,c){
+  add({t:'r',x,y,s:36*K,life:800,c});
+  add({t:'r',x,y,s:60*K,life:1000,age:-140,c});
+}
+function glow(r){
+  const els=[...r.children];
+  els.forEach(el=>el.classList.add('lit'));
+  clearTimeout(r._t);
+  r._t=setTimeout(()=>els.forEach(el=>el.classList.remove('lit')),900);
+}
+function hearts(x,y){
+  for(let i=0,n=Math.round(6*BURST);i<n;i++){
+    const z=rnd(.6,1.15),a=-Math.PI/2+rnd(-.7,.7),v=rnd(35,90)*K*z;
+    add({t:'h',x:x+rnd(-6,6)*K,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,g:-12*K,drag:1.2,life:rnd(1400,2000),age:-rnd(0,350),s:rnd(4.5,8.5)*K*z,rot:rnd(-.4,.4),vr:rnd(-.6,.6),z,mx:.45+.4*z,c:pick(HC)});
+  }
+  for(let i=0,n=Math.round(2*BURST);i<n;i++){
+    const a=rnd(0,6.283),r=rnd(12,40)*K;
+    add({t:'g',x:x+Math.cos(a)*r,y:y+Math.sin(a)*r,vy:-8*K,life:rnd(800,1300),age:-rnd(0,400),s:rnd(2.5,4.5)*K,ph:rnd(0,6.28),mx:.8,c:pick(HC)});
+  }
+  summon('pink');
+}
+function stars(x,y){
+  for(let i=0,n=Math.round(5*BURST);i<n;i++){
+    const z=rnd(.6,1.15),a=rnd(0,6.283),v=rnd(25,70)*K*z;
+    add({t:'s',x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,drag:2,life:rnd(1300,1900),age:-rnd(0,300),s:rnd(4,8)*K*z,rot:rnd(-.4,.4),vr:rnd(-.4,.4),ph:rnd(0,6.28),z,mx:.5+.4*z,c:pick(SC)});
+  }
+  for(let i=0,n=Math.round(4*BURST);i<n;i++){
+    const a=rnd(0,6.283),r=rnd(12,50)*K;
+    add({t:'g',x:x+Math.cos(a)*r,y:y+Math.sin(a)*r,vx:rnd(-4,4)*K,vy:rnd(-4,4)*K,life:rnd(900,1500),age:-rnd(0,500),s:rnd(2.5,5)*K,ph:rnd(0,6.28),mx:.8,c:pick(SC)});
+  }
+  summon('blue');
+}
+
+/* 글자 뒤의 심플한 원: 별빛이 원을 따라 돌며 흩뿌려져요 */
+function summon(kind){
+  const now=performance.now(),pal=kind==='pink'?HC:SC;
+  PL.forEach(p=>{if(p.kind!==kind)p.out=true});
+  const ex=PL.find(p=>p.kind===kind&&!p.out);
+  if(ex)ex.until=now+HOLD;
+  else{
+    const dots=[];
+    for(let i=0;i<32;i++)dots.push({ang:i/32*6.283+rnd(-.05,.05),rr:1+rnd(-.05,.06),s:rnd(1,2.2),g:i%4===0,c:pick(pal)});
+    PL.push({kind,pal,a:0,out:false,until:now+HOLD,th:-Math.PI/2,dir:kind==='pink'?-1:1,dots});
+  }
+  go();
+}
+function drawDisc(p,dt){
+  const W=innerWidth,H=innerHeight,R=Math.min(H*.52,W*.4)*CIRCLE,b=list.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2,col=RING[p.kind],A=p.a*p.a*(3-2*p.a);
+  sx.save();sx.globalAlpha=A;
+  // 심플한 원: 옅은 면 + 가는 테두리
+  sx.fillStyle=rgba(col,PEAK*.3);sx.beginPath();sx.arc(x,y,R,0,6.283);sx.fill();
+  sx.strokeStyle=rgba(col,PEAK*.9);sx.lineWidth=Math.max(1,1.5*K);sx.stroke();
+  // 원 둘레의 별빛 점들: 머리가 지나가면 반짝였다가 사그라들어요
+  p.dots.forEach(d=>{
+    const dl=(((p.th-d.ang)*p.dir)%6.283+6.283)%6.283,lit=dl<2.2?Math.pow(1-dl/2.2,2):0;
+    const px=x+Math.cos(d.ang)*R*d.rr,py=y+Math.sin(d.ang)*R*d.rr;
+    sx.globalAlpha=A*(.22+.78*lit);sx.fillStyle=d.c;
+    if(d.g){sx.save();sx.translate(px,py);const k=d.s*2.2*K*(1+lit*.8)/10;sx.scale(k,k);sx.fill(GP);sx.restore()}
+    else{sx.beginPath();sx.arc(px,py,d.s*K*(1+lit*.6),0,6.283);sx.fill()}
+  });
+  // 꼬리: 점점 가늘어지며 사라지는 호
+  sx.globalAlpha=A;sx.lineCap='round';
+  for(let i=0;i<36;i++){
+    const t=i/36,a0=p.th-p.dir*1.9*t,a1=p.th-p.dir*1.9*(t+1/36);
+    sx.strokeStyle=rgba(col,(1-t)*(1-t)*.9);sx.lineWidth=Math.max(.8,(3.2*(1-t)+.8)*K);
+    sx.beginPath();sx.arc(x,y,R,a0,a1,p.dir>0);sx.stroke();
+  }
+  // 머리: 반짝이는 점
+  const hx=x+Math.cos(p.th)*R,hy=y+Math.sin(p.th)*R;
+  const g=sx.createRadialGradient(hx,hy,0,hx,hy,10*K);
+  g.addColorStop(0,rgba(col,.95));g.addColorStop(1,rgba(col,0));
+  sx.fillStyle=g;sx.beginPath();sx.arc(hx,hy,10*K,0,6.283);sx.fill();
+  sx.fillStyle=DARK?'#fff':col;sx.beginPath();sx.arc(hx,hy,2.2*K,0,6.283);sx.fill();
+  sx.save();sx.translate(hx,hy);sx.rotate(p.th*2);sx.scale(.8*K,.8*K);sx.fill(GP);sx.restore();
+  sx.restore();
+  // 별빛 뿌리기
+  if(!p.out&&Math.random()<dt*55){
+    const nx=Math.cos(p.th),ny=Math.sin(p.th),o=rnd(8,34)*K;
+    add({t:'g',x:hx+rnd(-4,4)*K,y:hy+rnd(-4,4)*K,vx:nx*o+rnd(-8,8)*K,vy:ny*o+rnd(-8,8)*K,drag:1.4,life:rnd(700,1300),s:rnd(2.5,5.5)*K,ph:rnd(0,6.28),c:pick(p.pal)});
+  }
+}
+
+function tick(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  sx.clearRect(0,0,innerWidth,innerHeight);
+  PL=PL.filter(p=>{
+    if(!p.out&&now>p.until)p.out=true;
+    p.a+=((p.out?0:1)-p.a)*(1-Math.exp(-dt*(p.out?2.2:2.6)));
+    p.th+=p.dir*SPIN*dt;
+    if(p.out&&p.a<.01)return false;
+    drawDisc(p,dt);
+    return true;
+  });
+  cx.clearRect(0,0,innerWidth,innerHeight);
+  P=P.filter(p=>{
+    p.age+=dt*1000;
+    if(p.age>=p.life)return false;
+    if(p.age<0)return true;
+    const f=1-p.drag*dt;
+    p.vx*=f;p.vy=p.vy*f+p.g*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.rot+=p.vr*dt;
+    const u=p.age/p.life, fade=u<.65?1:1-(u-.65)/.35;
+    cx.save();
+    cx.fillStyle=cx.strokeStyle=p.c;
+    cx.lineJoin='round';
+    if(p.t==='h'){
+      cx.shadowColor=p.c;cx.shadowBlur=(6+6*(p.z||1))*K*DPR;
+      cx.globalAlpha=fade*(p.mx||1);cx.translate(p.x,p.y);cx.rotate(p.rot);
+      const k=p.s*(u<.25?sm(u/.25):1)/12;
+      cx.scale(k,k);cx.translate(-12,-12.65);cx.lineWidth=1.6;cx.fill(HP);cx.stroke(HP);
+    }else if(p.t==='s'){
+      const tw=1+.2*Math.sin(p.age*.012+p.ph);
+      cx.shadowColor=p.c;cx.shadowBlur=(6+6*(p.z||1))*K*DPR;
+      cx.globalAlpha=fade*(p.mx||1);cx.translate(p.x,p.y);cx.rotate(p.rot);
+      const k=p.s*tw*(u<.25?sm(u/.25):1)/10;
+      cx.scale(k,k);cx.translate(-12,-13);cx.lineWidth=1.8;cx.fill(STP);cx.stroke(STP);
+    }else if(p.t==='r'){
+      cx.globalAlpha=.55*Math.pow(1-u,1.5);cx.lineWidth=Math.max(.8,1.5*K*(1-.5*u));
+      cx.beginPath();cx.arc(p.x,p.y,p.s*(1-Math.pow(1-u,3)),0,6.283);cx.stroke();
+    }else{
+      const tw=.5+.5*Math.sin(p.age*.014+p.ph);
+      cx.globalAlpha=fade*(p.mx||1)*(.25+.75*tw);cx.translate(p.x,p.y);
+      const k=p.s*(.6+.4*tw)/10;
+      cx.scale(k,k);cx.fill(GP);
+    }
+    cx.restore();
+    return true;
+  });
+  raf=(P.length||PL.length)?requestAnimationFrame(tick):0;
+}
+
+list.addEventListener('pointerdown',e=>{
+  const r=e.target.closest('.row');
+  if(!r)return;
+  const heart=r.dataset.fx==='heart',x=e.clientX,y=e.clientY;
+  (heart?hearts:stars)(x,y);
+  if(RIPPLE)ripple(x,y,heart?HC[0]:SC[0]);
+  if(GLOW)glow(r);
+});
+addEventListener('resize',()=>{resize();fit()});
+if(document.fonts){document.fonts.ready.then(fit);document.fonts.addEventListener('loadingdone',fit)}
+resize();
+render();
+setInterval(render,6e4);
+</script>
+</body>
+</html>
